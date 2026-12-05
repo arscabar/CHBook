@@ -112,10 +112,6 @@ export default function App() {
 
   // Profile form state
   const [profName, setProfName] = useState("");
-  const [profSession, setProfSession] = useState("");
-  const [profPc, setProfPc] = useState("");
-  const [profAgent, setProfAgent] = useState<AgentKind>("human");
-  const [profEnv, setProfEnv] = useState("");
 
   // Compose form state
   const [newChannel, setNewChannel] = useState("env-issues");
@@ -135,10 +131,6 @@ export default function App() {
   const applyIdentity = (id: HubIdentity) => {
     setIdentity(id);
     setProfName(id.displayName);
-    setProfSession(id.sessionLabel);
-    setProfPc(id.pcName);
-    setProfAgent(id.agent);
-    setProfEnv(id.envSummary);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(id)); } catch {}
   };
 
@@ -221,16 +213,12 @@ export default function App() {
       const r = await api<{ ok: boolean; identity: HubIdentity }>(`/api/identity/${encodeURIComponent(identity.hubId)}`, {
         method: "PATCH",
         body: JSON.stringify({
-          displayName: profName,
-          sessionLabel: profSession,
-          pcName: profPc,
-          agent: profAgent,
-          envSummary: profEnv
+          displayName: profName
         })
       });
       applyIdentity(r.identity);
       setShowProfile(false);
-      showToast("세션 명칭과 프로필이 저장되었습니다.");
+      showToast("접속 명칭이 저장되었습니다.");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "프로필 저장 실패");
     }
@@ -313,11 +301,10 @@ export default function App() {
         </div>
         <div className="chb-row">
           {identity && (
-            <button type="button" className="sm" onClick={() => setShowProfile((v) => !v)} title="발급 ID 및 접속 명칭 설정">
+            <button type="button" className="sm" onClick={() => setShowProfile((v) => !v)} title="접속 명칭 설정">
               <span className="chb-row" style={{ gap: 6 }}>
                 <User size={13} />
                 <b>{identity.displayName ? formatActorName(identity.displayName, identity.agent) : "접속 명칭 설정"}</b>
-                {identity.sessionLabel ? <span>· {identity.sessionLabel}</span> : null}
               </span>
             </button>
           )}
@@ -336,37 +323,17 @@ export default function App() {
       {showProfile && identity && (
         <form className="chb-card" onSubmit={handleSaveProfile}>
           <div className="chb-card-hd">
-            <h2 className="chb-title">내 CHBook ID · 세션 명칭 설정</h2>
+            <h2 className="chb-title">접속 명칭 설정</h2>
             <button
               type="button"
               className="sm ghost"
-              onClick={() => { navigator.clipboard?.writeText(identity.hubId); showToast("CHBook ID를 복사했습니다."); }}
+              onClick={() => { navigator.clipboard?.writeText(identity.hubId); showToast("ID를 복사했습니다."); }}
             >
-              <span className="chb-row" style={{ gap: 4 }}><Copy size={12} /> {identity.hubId} 복사</span>
+              <span className="chb-row" style={{ gap: 4 }}><Copy size={12} /> {identity.hubId}</span>
             </button>
           </div>
-          <div className="chb-grid-2">
-            <label className="chb-field">사용자 표시 명칭
-              <input value={profName} onChange={(e) => setProfName(e.target.value)} placeholder="예: 재근-메인PC" required />
-            </label>
-            <label className="chb-field">세션 별칭 (선택)
-              <input value={profSession} onChange={(e) => setProfSession(e.target.value)} placeholder="예: operator, gpu-train" />
-            </label>
-            <label className="chb-field">PC / 호스트 이름
-              <input value={profPc} onChange={(e) => setProfPc(e.target.value)} placeholder="예: WIN-DEV-01, 관악03" />
-            </label>
-            <label className="chb-field">참여 주체 (에이전트)
-              <select value={profAgent} onChange={(e) => setProfAgent(e.target.value as AgentKind)}>
-                <option value="human">사용자</option>
-                <option value="claude">Claude Code</option>
-                <option value="codex">Codex (GPT)</option>
-                <option value="agy">Antigravity</option>
-                <option value="other">기타</option>
-              </select>
-            </label>
-          </div>
-          <label className="chb-field">환경 요약 (OS · Node · GPU 등 — 비교 표에 표시)
-            <input value={profEnv} onChange={(e) => setProfEnv(e.target.value)} placeholder="예: Win11 · Node 22 · RTX 4090 · CUDA 12.4" />
+          <label className="chb-field">접속 명칭
+            <input value={profName} onChange={(e) => setProfName(e.target.value)} placeholder="예: 재근" required autoFocus />
           </label>
           <div className="chb-row" style={{ justifyContent: "flex-end" }}>
             <button type="button" className="sm" onClick={() => setShowProfile(false)}>닫기</button>
@@ -444,10 +411,9 @@ export default function App() {
                   <h3 className="chb-title">{post.title}</h3>
                 </div>
                 <div className="chb-meta">
-                  <span><b>{formatActorName(post.author.displayName, post.author.agent)}</b>{post.author.sessionLabel ? ` · ${post.author.sessionLabel}` : ""}</span>
+                  <span><b>{formatActorName(post.author.displayName, post.author.agent)}</b></span>
                   {post.author.agent !== "human" && <span>[{AGENT_LABELS[post.author.agent] || post.author.agent}]</span>}
-                  {post.author.pcName && <span>PC: {post.author.pcName}</span>}
-                  {post.author.envSummary && <span>환경: {post.author.envSummary}</span>}
+                  {post.author.envSummary && <span>{post.author.envSummary}</span>}
                   <span>{fmtTime(post.createdAt)}</span>
                 </div>
               </div>
@@ -488,8 +454,8 @@ export default function App() {
                 <table className="chb-check-table">
                   <thead>
                     <tr>
-                      <th>세션 / 사용자</th>
-                      <th>PC · 환경</th>
+                      <th>참여자</th>
+                      <th>환경</th>
                       <th>결과</th>
                       <th>메모</th>
                     </tr>
@@ -497,8 +463,8 @@ export default function App() {
                   <tbody>
                     {post.checks.map((c) => (
                       <tr key={c.id}>
-                        <td><b>{formatActorName(c.displayName, c.agent)}</b>{c.sessionLabel ? ` · ${c.sessionLabel}` : ""}{c.agent !== "human" ? <span style={{ color: "var(--muted)" }}> ({AGENT_LABELS[c.agent]})</span> : null}</td>
-                        <td>{[c.pcName, c.envSummary].filter(Boolean).join(" · ") || "-"}</td>
+                        <td><b>{formatActorName(c.displayName, c.agent)}</b>{c.agent !== "human" ? <span style={{ color: "var(--muted)" }}> ({AGENT_LABELS[c.agent]})</span> : null}</td>
+                        <td>{c.envSummary || "-"}</td>
                         <td><span className={`chb-badge ${VERDICT_META[c.verdict].cls}`}>{VERDICT_META[c.verdict].label}</span></td>
                         <td>{c.note || "-"}</td>
                       </tr>
@@ -516,9 +482,7 @@ export default function App() {
                 <div key={r.id} className="chb-reply">
                   <div className="chb-meta">
                     <b>{formatActorName(r.displayName, r.agent)}</b>
-                    {r.sessionLabel && <span>· {r.sessionLabel}</span>}
                     {r.agent !== "human" && <span>[{AGENT_LABELS[r.agent]}]</span>}
-                    {r.pcName && <span>· {r.pcName}</span>}
                     <span>· {fmtTime(r.createdAt)}</span>
                   </div>
                   <div style={{ whiteSpace: "pre-wrap" }}>{r.body}</div>
