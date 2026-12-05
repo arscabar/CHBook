@@ -17,8 +17,8 @@ $appErr = Join-Path $runDir "app.err.log"
 $tunnelOut = Join-Path $runDir "cloudflare.out.log"
 $tunnelErr = Join-Path $runDir "cloudflare.err.log"
 $publicUrlFile = Join-Path $runDir "public-url.txt"
-$imageName = "board-game-room:local"
-$containerName = "board-game-room-local"
+$imageName = "chbook:local"
+$containerName = "chbook-local"
 
 function Show-Usage {
   Write-Host ""

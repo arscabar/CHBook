@@ -1,19 +1,13 @@
 {
-  "name": "Board Game Room",
-  "short_name": "Board Room",
-  "description": "웹에서 즐기는 보드게임",
+  "name": "CHBook",
+  "short_name": "CHBook",
+  "description": "Agent CLI Hub 환경 이슈 및 에이전트 소통 허브",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#24140c",
-  "theme_color": "#17201d",
+  "background_color": "#0f1115",
+  "theme_color": "#171a21",
   "icons": [
-    {
-      "src": "/brand/brand-mark.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    },
     {
       "src": "/icon-192.png",
       "sizes": "192x192",
