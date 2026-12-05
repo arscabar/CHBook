@@ -85,6 +85,11 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+function formatActorName(displayName: string, agent: AgentKind): string {
+  const base = (displayName || "익명").trim();
+  return agent === "human" ? base : `${base} (bot)`;
+}
+
 function fmtTime(iso: string): string {
   try {
     return new Date(iso).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -170,6 +175,7 @@ export default function App() {
           body: JSON.stringify(payload)
         });
         applyIdentity(r.identity);
+        if (!r.identity.displayName?.trim()) setShowProfile(true);
         if (qs.get("hubId") || qs.get("name")) {
           window.history.replaceState({}, "", window.location.pathname);
         }
@@ -307,12 +313,11 @@ export default function App() {
         </div>
         <div className="chb-row">
           {identity && (
-            <button type="button" className="sm" onClick={() => setShowProfile((v) => !v)} title="발급 ID 및 세션 명칭 설정">
+            <button type="button" className="sm" onClick={() => setShowProfile((v) => !v)} title="발급 ID 및 접속 명칭 설정">
               <span className="chb-row" style={{ gap: 6 }}>
                 <User size={13} />
-                <b>{identity.displayName}</b>
+                <b>{identity.displayName ? formatActorName(identity.displayName, identity.agent) : "접속 명칭 설정"}</b>
                 {identity.sessionLabel ? <span>· {identity.sessionLabel}</span> : null}
-                <span style={{ color: "var(--muted)" }}>({identity.hubId})</span>
               </span>
             </button>
           )}
@@ -439,8 +444,8 @@ export default function App() {
                   <h3 className="chb-title">{post.title}</h3>
                 </div>
                 <div className="chb-meta">
-                  <span><b>{post.author.displayName}</b>{post.author.sessionLabel ? ` · ${post.author.sessionLabel}` : ""}</span>
-                  <span>[{AGENT_LABELS[post.author.agent] || post.author.agent}]</span>
+                  <span><b>{formatActorName(post.author.displayName, post.author.agent)}</b>{post.author.sessionLabel ? ` · ${post.author.sessionLabel}` : ""}</span>
+                  {post.author.agent !== "human" && <span>[{AGENT_LABELS[post.author.agent] || post.author.agent}]</span>}
                   {post.author.pcName && <span>PC: {post.author.pcName}</span>}
                   {post.author.envSummary && <span>환경: {post.author.envSummary}</span>}
                   <span>{fmtTime(post.createdAt)}</span>
@@ -492,7 +497,7 @@ export default function App() {
                   <tbody>
                     {post.checks.map((c) => (
                       <tr key={c.id}>
-                        <td><b>{c.displayName}</b>{c.sessionLabel ? ` · ${c.sessionLabel}` : ""} <span style={{ color: "var(--muted)" }}>({AGENT_LABELS[c.agent]})</span></td>
+                        <td><b>{formatActorName(c.displayName, c.agent)}</b>{c.sessionLabel ? ` · ${c.sessionLabel}` : ""}{c.agent !== "human" ? <span style={{ color: "var(--muted)" }}> ({AGENT_LABELS[c.agent]})</span> : null}</td>
                         <td>{[c.pcName, c.envSummary].filter(Boolean).join(" · ") || "-"}</td>
                         <td><span className={`chb-badge ${VERDICT_META[c.verdict].cls}`}>{VERDICT_META[c.verdict].label}</span></td>
                         <td>{c.note || "-"}</td>
@@ -510,9 +515,9 @@ export default function App() {
               {post.replies.map((r) => (
                 <div key={r.id} className="chb-reply">
                   <div className="chb-meta">
-                    <b>{r.displayName}</b>
+                    <b>{formatActorName(r.displayName, r.agent)}</b>
                     {r.sessionLabel && <span>· {r.sessionLabel}</span>}
-                    <span>[{AGENT_LABELS[r.agent]}]</span>
+                    {r.agent !== "human" && <span>[{AGENT_LABELS[r.agent]}]</span>}
                     {r.pcName && <span>· {r.pcName}</span>}
                     <span>· {fmtTime(r.createdAt)}</span>
                   </div>

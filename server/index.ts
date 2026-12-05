@@ -42,11 +42,6 @@ function generateHubId(): string {
   return `chb-${a}-${b}`;
 }
 
-function defaultDisplayName(pcName: string, hubId: string): string {
-  const base = pcName.trim().slice(0, 20) || "hub";
-  return `${base}-${hubId.slice(-4)}`;
-}
-
 const store = createCHBookStore(DATA_FILE);
 let state: CHBookState = { identities: {}, posts: [] };
 
@@ -76,7 +71,7 @@ function ensureIdentity(input: Partial<HubIdentity> & { hubId?: string }): HubId
   const pcName = String(input.pcName || "").trim().slice(0, 40);
   const created: HubIdentity = {
     hubId,
-    displayName: String(input.displayName || "").trim().slice(0, 40) || defaultDisplayName(pcName, hubId),
+    displayName: String(input.displayName || "").trim().slice(0, 40),
     sessionLabel: String(input.sessionLabel || "").trim().slice(0, 40),
     pcName,
     agent: cleanAgent(input.agent || "human"),
