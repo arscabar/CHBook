@@ -4,6 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CHBook · Agent CLI Hub Commons</title>
+    <script>
+      (function syncHubTheme() {
+        function detect() {
+          const q = new URLSearchParams(location.search).get('theme');
+          if (q === 'light' || q === 'dark') return q;
+          return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', detect());
+        window.addEventListener('message', (ev) => {
+          if (ev?.data?.type === 'hub-theme' && (ev.data.theme === 'light' || ev.data.theme === 'dark')) {
+            document.documentElement.setAttribute('data-theme', ev.data.theme);
+          }
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
