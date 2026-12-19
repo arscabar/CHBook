@@ -333,8 +333,13 @@ export function attachHubRelay({
       const subPath = origPath.slice(prefix.length) || "/";
       const subFull = `${subPath}${origQuery}`;
 
+      const framed = req.headers["sec-fetch-dest"] === "iframe";
+      if (framed) res.setHeader("Content-Security-Policy", "frame-ancestors 'self' https://*.ts.net:*");
+      const secure = isHttpsRequest(req);
+      const embedded = framed && secure && req.headers["sec-fetch-site"] === "same-origin";
+      const cookieFlags = embedded ? "Secure; SameSite=None; Partitioned" : "SameSite=Lax" + (secure ? "; Secure" : "");
       if (subPath === "/_logout" && req.method === "POST") {
-        res.setHeader("Set-Cookie", `${pairCookieName(hubId)}=; HttpOnly; SameSite=Lax; Path=${prefix}; Max-Age=0`);
+        res.setHeader("Set-Cookie", `${pairCookieName(hubId)}=; HttpOnly; ${cookieFlags}; Path=${prefix}; Max-Age=0`);
         res.redirect(303, `${prefix}/`);
         return;
       }
@@ -396,8 +401,7 @@ export function attachHubRelay({
           pairCodes.delete(hubId);
           await persist();
 
-          const secure = isHttpsRequest(req) ? "; Secure" : "";
-          res.setHeader("Set-Cookie", `${pairCookieName(hubId)}=${rawDeviceToken}; HttpOnly; SameSite=Lax; Path=${prefix}${secure}; Max-Age=${Math.floor(DEVICE_TTL_MS / 1000)}`);
+          res.setHeader("Set-Cookie", `${pairCookieName(hubId)}=${rawDeviceToken}; HttpOnly; ${cookieFlags}; Path=${prefix}; Max-Age=${Math.floor(DEVICE_TTL_MS / 1000)}`);
           res.redirect(303, `${prefix}/`);
         } catch (err) {
           res.status(400).type("html").send(renderPairingHtml(hubId, { error: (err as Error)?.message || "페어링 오류" }));
