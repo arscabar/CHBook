@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import type { IncomingMessage, Server as HttpServer } from "node:http";
 import type { Duplex } from "node:stream";
 import type { Express, Request, Response } from "express";
@@ -192,7 +193,7 @@ p{color:#9aa4b8;font-size:13px}
 
 function injectPrefixShim(html: string, base: string): string {
   const shim = `<script>(function(){var B=${JSON.stringify(base)};window.HUB_RELAY_BASE=B;`
-    + `function fx(u){if(typeof u!=="string")return u;if(u.charAt(0)==="/"&&u.charAt(1)!=="/"&&u.indexOf(B+"/")!==0&&u!==B)return B+u;if(u.indexOf("ws://")===0||u.indexOf("wss://")===0){try{var p=new URL(u);if(p.host===location.host&&p.pathname.indexOf(B+"/")!==0)return p.protocol+"//"+p.host+B+p.pathname+p.search}catch(e){}}return u}`
+    + `function fx(u){if(typeof u!=="string")return u;if(u.charAt(0)==="/"&&u.charAt(1)!=="/"&&u.indexOf(B+"/")!==0&&u!==B)return B+u;if(u.indexOf(location.origin+"/")===0&&u.indexOf(location.origin+B+"/")!==0&&u!==location.origin+B)return location.origin+B+u.slice(location.origin.length);if(u.indexOf("ws://")===0||u.indexOf("wss://")===0){try{var p=new URL(u);if(p.host===location.host&&p.pathname.indexOf(B+"/")!==0)return p.protocol+"//"+p.host+B+p.pathname+p.search}catch(e){}}return u}`
     + `var f=window.fetch;if(f)window.fetch=function(u,o){return f.call(this,fx(u),o)};`
     + `var W=window.WebSocket;if(W){window.WebSocket=function(u,p){return p!==undefined?new W(fx(u),p):new W(fx(u))};window.WebSocket.prototype=W.prototype;window.WebSocket.CONNECTING=W.CONNECTING;window.WebSocket.OPEN=W.OPEN;window.WebSocket.CLOSING=W.CLOSING;window.WebSocket.CLOSED=W.CLOSED}`
     + `var E=window.EventSource;if(E){window.EventSource=function(u,o){return new E(fx(u),o)};window.EventSource.prototype=E.prototype}`
@@ -389,6 +390,10 @@ export function attachHubRelay({
         res.status(403).json({ error: "읽기 전용 기기에서는 수정할 수 없습니다." });
         return;
       }
+      if (subPath === "/api/events") {
+        res.status(204).end();
+        return;
+      }
 
       const tunnel = tunnels.get(hubId);
       if (!tunnel || tunnel.ws.readyState !== WebSocket.OPEN) {
@@ -401,12 +406,14 @@ export function attachHubRelay({
         const reqBody = ["GET", "HEAD"].includes(req.method) ? Buffer.alloc(0) : await readRawBody(req);
         const reqId = randomBytes(8).toString("hex");
         const fwdHeaders: Record<string, string> = {};
+        const clientAcceptsGzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
         for (const [k, v] of Object.entries(req.headers)) {
           const kl = k.toLowerCase();
-          if (["host", "cookie", "connection", "content-length", "x-hub-relay-internal", "x-hub-relay-role"].includes(kl)) continue;
+          if (["host", "cookie", "connection", "content-length", "accept-encoding", "x-hub-relay-internal", "x-hub-relay-role"].includes(kl)) continue;
           if (typeof v === "string") fwdHeaders[k] = v;
           else if (Array.isArray(v)) fwdHeaders[k] = v.join(", ");
         }
+        if (clientAcceptsGzip) fwdHeaders["accept-encoding"] = "gzip";
 
         const resp = await new Promise<HttpResMsg>((resolve, reject) => {
           const timer = setTimeout(() => {
@@ -428,9 +435,11 @@ export function attachHubRelay({
         let bodyBuf = resp.body ? Buffer.from(resp.body, "base64") : Buffer.alloc(0);
         const outHeaders: Record<string, string | string[]> = {};
         let contentType = "";
+        let contentEncoding = "";
         for (const [k, v] of Object.entries(resp.headers || {})) {
           const kl = k.toLowerCase();
-          if (["content-length", "transfer-encoding", "connection", "content-encoding", "set-cookie"].includes(kl)) continue;
+          if (kl === "content-encoding") { contentEncoding = String(v).toLowerCase().trim(); continue; }
+          if (["content-length", "transfer-encoding", "connection", "set-cookie"].includes(kl)) continue;
           if (kl === "content-type") contentType = String(v);
           if (kl === "location" && typeof v === "string" && v.startsWith("/") && !v.startsWith(`${prefix}/`)) {
             outHeaders[k] = `${prefix}${v}`;
@@ -438,9 +447,20 @@ export function attachHubRelay({
             outHeaders[k] = v;
           }
         }
-        if (/text\/html/i.test(contentType) && bodyBuf.length > 0 && !subPath.startsWith("/local-proxy/")) {
+        const isGzip = contentEncoding === "gzip";
+        const needsHtmlShim = /text\/html/i.test(contentType) && bodyBuf.length > 0 && !subPath.startsWith("/local-proxy/");
+        if (needsHtmlShim) {
+          if (isGzip) {
+            try { bodyBuf = gunzipSync(bodyBuf); } catch {}
+          }
           const html = injectPrefixShim(bodyBuf.toString("utf8"), prefix);
           bodyBuf = Buffer.from(html, "utf8");
+        } else if (isGzip) {
+          if (clientAcceptsGzip) {
+            outHeaders["content-encoding"] = "gzip";
+          } else {
+            try { bodyBuf = gunzipSync(bodyBuf); } catch {}
+          }
         }
         res.status(resp.status || 502);
         for (const [k, v] of Object.entries(outHeaders)) res.setHeader(k, v);
@@ -599,7 +619,7 @@ export function attachHubRelay({
             pingTimer.unref?.();
             conn = { hubId, ws, connectedAt: Date.now(), pendingHttp: new Map(), sockets: new Map(), pingTimer };
             tunnels.set(hubId, conn);
-            sendJson(ws, { type: "auth_ok", hubId, maxDevices: rec.maxDevices || MAX_DEVICES_PER_HUB });
+            sendJson(ws, { type: "auth_ok", hubId, maxDevices: rec.maxDevices || MAX_DEVICES_PER_HUB, supportsGzip: true });
             return;
           }
 
