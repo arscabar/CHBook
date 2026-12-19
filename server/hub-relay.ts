@@ -129,6 +129,36 @@ function publicDevice(d: RelayDevice) {
   };
 }
 
+function buildRelayManifest(hubId: string) {
+  const base = `/h/${encodeURIComponent(hubId)}`;
+  return {
+    name: "Agent CLI Hub",
+    short_name: "Agent Hub",
+    id: `${base}/`,
+    start_url: `${base}/`,
+    scope: `${base}/`,
+    display: "standalone",
+    background_color: "#17171a",
+    theme_color: "#1f1f23",
+    icons: [
+      { src: `${base}/icon-192.png`, sizes: "192x192", type: "image/png" },
+      { src: `${base}/icon-512.png`, sizes: "512x512", type: "image/png" },
+      { src: `${base}/icon.svg`, sizes: "any", type: "image/svg+xml" },
+    ],
+    share_target: {
+      action: `${base}/share`,
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+        files: [{ name: "files", accept: ["*/*"] }],
+      },
+    },
+  };
+}
+
 function renderPairingHtml(hubId: string, { prefillCode = "", error = "", full = false } = {}): string {
   const safeHub = escHtml(hubId);
   const safeCode = escHtml(prefillCode);
@@ -138,6 +168,8 @@ function renderPairingHtml(hubId: string, { prefillCode = "", error = "", full =
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<link rel="manifest" href="/h/${encodeURIComponent(hubId)}/manifest.json">
+<link rel="icon" href="/h/${encodeURIComponent(hubId)}/icon.svg">
 <title>기기 등록 · Agent CLI Hub (${safeHub})</title>
 <style>
 :root{--bg:#0f1117;--card:#171a23;--line:#262b3a;--tx:#e8ecf4;--sub:#9aa4b8;--acc:#5b8cff;--err:#f87171}
@@ -373,20 +405,30 @@ export function attachHubRelay({
         return;
       }
 
+      if (subPath === "/manifest.json" && req.method === "GET") {
+        if (!getRelays()[hubId]) { res.status(404).end(); return; }
+        res.setHeader("content-type", "application/manifest+json; charset=utf-8");
+        res.setHeader("cache-control", "no-cache");
+        res.json(buildRelayManifest(hubId));
+        return;
+      }
+
+      const isPublicPwaIcon = req.method === "GET" && ["/icon-192.png", "/icon-512.png", "/icon.svg"].includes(subPath) && Boolean(getRelays()[hubId]);
       const device = authenticateDevice(req, hubId);
-      if (!device) {
+      if (!device && !isPublicPwaIcon) {
         const rec = getRelays()[hubId];
         const full = Boolean(rec && rec.devices.length >= (rec.maxDevices || MAX_DEVICES_PER_HUB));
         const prefill = typeof req.query?.pair === "string" ? req.query.pair : "";
         res.status(subPath === "/" ? 200 : 401).type("html").send(renderPairingHtml(hubId, { prefillCode: prefill, full }));
         return;
       }
+      const effectiveRole: RelayDeviceRole = device ? device.role : "readonly";
 
       if (blockedRemotePath(subPath)) {
         res.status(403).json({ error: "이 경로는 원격 릴레이에서 차단되어 있습니다." });
         return;
       }
-      if (device.role === "readonly" && !["GET", "HEAD"].includes(req.method)) {
+      if (effectiveRole === "readonly" && !["GET", "HEAD"].includes(req.method)) {
         res.status(403).json({ error: "읽기 전용 기기에서는 수정할 수 없습니다." });
         return;
       }
@@ -427,7 +469,7 @@ export function attachHubRelay({
             method: req.method,
             path: subFull,
             headers: fwdHeaders,
-            role: device.role,
+            role: effectiveRole,
             body: reqBody.length ? reqBody.toString("base64") : "",
           });
         });
@@ -464,7 +506,7 @@ export function attachHubRelay({
         }
         res.status(resp.status || 502);
         for (const [k, v] of Object.entries(outHeaders)) res.setHeader(k, v);
-        res.setHeader("cache-control", "no-store");
+        res.setHeader("cache-control", isPublicPwaIcon ? "public, max-age=3600" : "no-store");
         res.setHeader("x-content-type-options", "nosniff");
         res.setHeader("content-length", String(bodyBuf.length));
         res.end(bodyBuf);
