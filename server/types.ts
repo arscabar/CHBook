@@ -56,7 +56,28 @@ export interface IssuePost {
   updatedAt: string;
 }
 
+export type RelayDeviceRole = "full" | "readonly";
+
+export interface RelayDevice {
+  id: string;
+  label: string;
+  role: RelayDeviceRole;
+  tokenHash: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+}
+
+export interface RelayHubRecord {
+  hubId: string;
+  secretHash: string;
+  maxDevices: number;
+  devices: RelayDevice[];
+  updatedAt: string;
+}
+
 export interface CHBookState {
   identities: Record<string, HubIdentity>;
   posts: IssuePost[];
+  relays?: Record<string, RelayHubRecord>;
 }

@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
 import { createCHBookStore } from "./store";
+import { attachHubRelay } from "./hub-relay";
 import type { AgentKind, CHBookState, HubIdentity, IssueCheck, IssuePost, IssueReply } from "./types";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -84,11 +85,21 @@ function ensureIdentity(input: Partial<HubIdentity> & { hubId?: string }): HubId
 }
 
 const app = express();
-app.use(cors());
-app.use(express.json({ limit: "256kb" }));
-
 const httpServer = createServer(app);
 const io = new Server(httpServer, { cors: { origin: "*" } });
+const hubRelay = attachHubRelay({
+  app,
+  httpServer,
+  getState: () => state,
+  persist
+});
+
+// Mount /h/:hubId/* raw relay prefix BEFORE express.json() so payloads pass intact.
+hubRelay.mountRawPrefix();
+
+app.use(cors());
+app.use(express.json({ limit: "256kb" }));
+hubRelay.mountControlRoutes();
 
 function broadcast(event: string, payload: unknown) {
   io.emit(event, payload);
@@ -100,7 +111,8 @@ app.get("/api/health", (_req, res) => {
     service: "chbook",
     storage: store.backend,
     identities: Object.keys(state.identities).length,
-    posts: state.posts.length
+    posts: state.posts.length,
+    relayOnline: hubRelay.onlineCount()
   });
 });
 

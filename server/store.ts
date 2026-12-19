@@ -5,7 +5,8 @@ import type { CHBookState } from "./types";
 
 const DEFAULT_STATE: CHBookState = {
   identities: {},
-  posts: []
+  posts: [],
+  relays: {}
 };
 
 export interface CHBookStore {
@@ -42,7 +43,8 @@ export function createCHBookStore(dataFile: string): CHBookStore {
         const payload = res.rows[0]?.payload;
         return {
           identities: payload?.identities && typeof payload.identities === "object" ? payload.identities : {},
-          posts: Array.isArray(payload?.posts) ? payload.posts : []
+          posts: Array.isArray(payload?.posts) ? payload.posts : [],
+          relays: payload?.relays && typeof payload.relays === "object" ? payload.relays : {}
         };
       },
       async save(state: CHBookState) {
@@ -65,7 +67,8 @@ export function createCHBookStore(dataFile: string): CHBookStore {
         const raw = JSON.parse(fs.readFileSync(dataFile, "utf8"));
         return {
           identities: raw?.identities && typeof raw.identities === "object" ? raw.identities : {},
-          posts: Array.isArray(raw?.posts) ? raw.posts : []
+          posts: Array.isArray(raw?.posts) ? raw.posts : [],
+          relays: raw?.relays && typeof raw.relays === "object" ? raw.relays : {}
         };
       } catch {
         return structuredClone(DEFAULT_STATE);
