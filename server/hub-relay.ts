@@ -6,7 +6,8 @@ import type { Express, Request, Response } from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import type { CHBookState, RelayDevice, RelayDeviceRole, RelayHubRecord } from "./types";
 
-const MAX_DEVICES_PER_HUB = 2;
+// Existing hubs can still have the old limit stored. Use the current cap without re-pairing.
+const MAX_DEVICES_PER_HUB = 3;
 const PAIR_TTL_MS = 5 * 60_000;
 const DEVICE_TTL_MS = 30 * 24 * 3600_000;
 const MAX_HTTP_BODY_BYTES = 10 * 1024 * 1024;
@@ -368,7 +369,7 @@ export function attachHubRelay({
             return;
           }
           pruneExpiredDevices(rec);
-          if (rec.devices.length >= (rec.maxDevices || MAX_DEVICES_PER_HUB)) {
+          if (rec.devices.length >= MAX_DEVICES_PER_HUB) {
             res.status(409).type("html").send(renderPairingHtml(hubId, { full: true }));
             return;
           }
@@ -421,7 +422,7 @@ export function attachHubRelay({
       const device = authenticateDevice(req, hubId);
       if (!device && !isPublicPwaIcon) {
         const rec = getRelays()[hubId];
-        const full = Boolean(rec && rec.devices.length >= (rec.maxDevices || MAX_DEVICES_PER_HUB));
+        const full = Boolean(rec && rec.devices.length >= MAX_DEVICES_PER_HUB);
         const prefill = typeof req.query?.pair === "string" ? req.query.pair : "";
         res.status(subPath === "/" ? 200 : 401).type("html").send(renderPairingHtml(hubId, { prefillCode: prefill, full }));
         return;
@@ -571,7 +572,7 @@ export function attachHubRelay({
         ok: true,
         hubId,
         online: tunnels.has(hubId),
-        maxDevices: auth.rec.maxDevices || MAX_DEVICES_PER_HUB,
+        maxDevices: MAX_DEVICES_PER_HUB,
         devices: auth.rec.devices.map(publicDevice),
         pendingPair: validPending,
       });
@@ -582,7 +583,7 @@ export function attachHubRelay({
       const auth = verifyHubSecret(req, hubId);
       if (!auth.rec) { res.status(auth.status).json({ ok: false, error: auth.error }); return; }
       pruneExpiredDevices(auth.rec);
-      if (auth.rec.devices.length >= (auth.rec.maxDevices || MAX_DEVICES_PER_HUB)) {
+      if (auth.rec.devices.length >= MAX_DEVICES_PER_HUB) {
         res.status(409).json({
           ok: false,
           error: `허브당 외부 기기는 최대 ${MAX_DEVICES_PER_HUB}대까지 등록할 수 있습니다. 기존 기기를 추방한 뒤 다시 시도하세요.`,
@@ -665,7 +666,7 @@ export function attachHubRelay({
             pingTimer.unref?.();
             conn = { hubId, ws, connectedAt: Date.now(), pendingHttp: new Map(), sockets: new Map(), pingTimer };
             tunnels.set(hubId, conn);
-            sendJson(ws, { type: "auth_ok", hubId, maxDevices: rec.maxDevices || MAX_DEVICES_PER_HUB, supportsGzip: true });
+            sendJson(ws, { type: "auth_ok", hubId, maxDevices: MAX_DEVICES_PER_HUB, supportsGzip: true });
             return;
           }
 
