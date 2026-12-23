@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import type { Express, Request, Response } from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import type { CHBookState, RelayDevice, RelayDeviceRole, RelayHubRecord } from "./types";
+import { hudLink, hudPath } from "./hud-link";
 
 // Existing hubs can still have the old limit stored. Use the current cap without re-pairing.
 const MAX_DEVICES_PER_HUB = 3;
@@ -225,7 +226,7 @@ p{color:#9aa4b8;font-size:13px}
 }
 
 function injectPrefixShim(html: string, base: string): string {
-  const shim = `<script>(function(){var B=${JSON.stringify(base)};window.HUB_RELAY_BASE=B;`
+  const shim = `<script>(function(){var B=${JSON.stringify(base)};window.HUB_RELAY_BASE=B;window.HUB_HUD_LINK=true;`
     + `function fx(u){if(typeof u!=="string")return u;if(u.charAt(0)==="/"&&u.charAt(1)!=="/"&&u.indexOf(B+"/")!==0&&u!==B)return B+u;if(u.indexOf(location.origin+"/")===0&&u.indexOf(location.origin+B+"/")!==0&&u!==location.origin+B)return location.origin+B+u.slice(location.origin.length);if(u.indexOf("ws://")===0||u.indexOf("wss://")===0){try{var p=new URL(u);if(p.host===location.host&&p.pathname.indexOf(B+"/")!==0)return p.protocol+"//"+p.host+B+p.pathname+p.search}catch(e){}}return u}`
     + `var f=window.fetch;if(f)window.fetch=function(u,o){return f.call(this,fx(u),o)};`
     + `var W=window.WebSocket;if(W){window.WebSocket=function(u,p){return p!==undefined?new W(fx(u),p):new W(fx(u))};window.WebSocket.prototype=W.prototype;window.WebSocket.CONNECTING=W.CONNECTING;window.WebSocket.OPEN=W.OPEN;window.WebSocket.CLOSING=W.CLOSING;window.WebSocket.CLOSED=W.CLOSED}`
@@ -252,6 +253,7 @@ export function attachHubRelay({
 }) {
   const tunnels = new Map<string, TunnelConn>();
   const pairCodes = new Map<string, PendingPairCode>();
+  const link = hudLink();
   const wss = new WebSocketServer({ noServer: true });
 
   function getRelays(): Record<string, RelayHubRecord> {
@@ -277,14 +279,16 @@ export function attachHubRelay({
     return { rec, status: 200, error: "" };
   }
 
-  function authenticateDevice(req: IncomingMessage, hubId: string): RelayDevice | null {
+  function authenticateDevice(req: IncomingMessage, hubId: string, path = ""): RelayDevice | null {
     const rec = getRelays()[hubId];
     if (!rec) return null;
     pruneExpiredDevices(rec);
     const tok = parseCookies(req.headers.cookie)[pairCookieName(hubId)];
     if (!tok || tok.length < 32) return null;
     const hash = sha256(tok);
-    const hit = rec.devices.find((d) => safeEq(hash, d.tokenHash));
+    const hud = hudPath(path);
+    const hit = rec.devices.find((d) => safeEq(hash, d.tokenHash) ||
+      (hud && d.role === "full" && safeEq(hash, d.hudTokenHash || "")));
     if (hit) hit.lastSeenAt = new Date().toISOString();
     return hit || null;
   }
@@ -339,6 +343,19 @@ export function attachHubRelay({
       const secure = isHttpsRequest(req);
       const embedded = framed && secure && req.headers["sec-fetch-site"] === "same-origin";
       const cookieFlags = embedded ? "Secure; SameSite=None; Partitioned" : "SameSite=Lax" + (secure ? "; Secure" : "");
+      if (subPath === "/_hud/link" || subPath === "/_hud/claim") {
+        res.setHeader("Cache-Control", "no-store");
+        if (!secure || req.method !== "POST") { res.status(403).end(); return; }
+        const rec = getRelays()[hubId];
+        if (!rec) { res.status(404).end(); return; }
+        pruneExpiredDevices(rec);
+        if (subPath === "/_hud/link") {
+          link.issue(req, res, hubId, authenticateDevice(req, hubId));
+        } else {
+          await link.claim(req, res, rec, pairCookieName(hubId), prefix, persist);
+        }
+        return;
+      }
       if (subPath === "/_logout" && req.method === "POST") {
         res.setHeader("Set-Cookie", `${pairCookieName(hubId)}=; HttpOnly; ${cookieFlags}; Path=${prefix}; Max-Age=0`);
         res.redirect(303, `${prefix}/`);
@@ -419,7 +436,7 @@ export function attachHubRelay({
       }
 
       const isPublicPwaIcon = req.method === "GET" && ["/icon-192.png", "/icon-512.png", "/icon.svg"].includes(subPath) && Boolean(getRelays()[hubId]);
-      const device = authenticateDevice(req, hubId);
+      const device = authenticateDevice(req, hubId, subPath);
       if (!device && !isPublicPwaIcon) {
         const rec = getRelays()[hubId];
         const full = Boolean(rec && rec.devices.length >= MAX_DEVICES_PER_HUB);

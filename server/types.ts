@@ -63,6 +63,7 @@ export interface RelayDevice {
   label: string;
   role: RelayDeviceRole;
   tokenHash: string;
+  hudTokenHash?: string;
   createdAt: string;
   lastSeenAt: string;
   expiresAt: string;
