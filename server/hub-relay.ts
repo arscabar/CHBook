@@ -343,13 +343,15 @@ export function attachHubRelay({
       const secure = isHttpsRequest(req);
       const embedded = framed && secure && req.headers["sec-fetch-site"] === "same-origin";
       const cookieFlags = embedded ? "Secure; SameSite=None; Partitioned" : "SameSite=Lax" + (secure ? "; Secure" : "");
-      if (subPath === "/_hud/link" || subPath === "/_hud/claim") {
+      if (subPath === "/_hud/link" || subPath === "/_hud/claim" || subPath === "/_hud/request") {
         res.setHeader("Cache-Control", "no-store");
         if (!secure || req.method !== "POST") { res.status(403).end(); return; }
         const rec = getRelays()[hubId];
         if (!rec) { res.status(404).end(); return; }
         pruneExpiredDevices(rec);
-        if (subPath === "/_hud/link") {
+        if (subPath === "/_hud/request") {
+          link.start(req, res, hubId);
+        } else if (subPath === "/_hud/link") {
           link.issue(req, res, hubId, authenticateDevice(req, hubId));
         } else {
           await link.claim(req, res, rec, pairCookieName(hubId), prefix, persist);

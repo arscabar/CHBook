@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
 import type { RelayDevice, RelayHubRecord } from "./types";
+import { hudRequests } from "./hud-requests";
 
 export function hudPath(path: string) {
   return /^\/app-(signal-hud|hud-studio)\/relay-session\//.test(path)
@@ -10,8 +11,10 @@ export function hudPath(path: string) {
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 
 export function hudLink() {
+  const requests = hudRequests();
   const grants = new Map<string, { hash: string; until: number }>();
   return {
+    start: requests.start,
     issue(req: Request, res: Response, hubId: string, device: RelayDevice | null) {
       if (device?.role !== "full" || req.headers.origin !== "https://" + req.headers.host ||
           req.headers["sec-fetch-site"] !== "same-origin" || req.headers["x-hud-link"] !== "1") {
@@ -19,13 +22,21 @@ export function hudLink() {
         return;
       }
       const key = hubId + "/" + device.id;
-      const code = randomBytes(32).toString("hex");
-      const grant = { hash: digest(code), until: Date.now() + 30000 };
+      const id = req.headers["x-hud-approve"];
+      if (id === "pending") {
+        res.json({ requests: requests.pending(hubId) });
+        return;
+      }
+      const match = typeof id === "string" && requests.take(hubId, id);
+      if (id !== undefined && !match) { res.status(410).end(); return; }
+      const code = match ? "" : randomBytes(32).toString("hex");
+      const ttl = match ? 120000 : 30000;
+      const grant = { hash: match ? match.hash : digest(code), until: Date.now() + ttl };
       grants.set(key, grant);
       setTimeout(() => {
         if (grants.get(key) === grant) grants.delete(key);
-      }, 30000).unref();
-      res.json({ code });
+      }, ttl).unref();
+      res.json(match ? { approved: true } : { code });
     },
 
     async claim(req: Request, res: Response, rec: RelayHubRecord, name: string, prefix: string,
@@ -36,6 +47,7 @@ export function hudLink() {
         return;
       }
       const hash = digest(code);
+      if (requests.waiting(rec.hubId, hash)) { res.status(202).end(); return; }
       const device = rec.devices.find(d => {
         const grant = grants.get(rec.hubId + "/" + d.id);
         return d.role === "full" && grant?.hash === hash && grant.until > Date.now();
